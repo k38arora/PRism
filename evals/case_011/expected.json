@@ -1,0 +1,40 @@
+{
+  "case_id": "case_011",
+  "notes": "A correctness bug in a modification-shaped diff, which is the common case in real PRs and the shape the rest of this dataset under-represents. The arithmetic is wrong by a factor of 100 and Math.max hides it: instead of an obviously absurd negative total the invoice silently becomes free, so the bug produces a plausible-looking number rather than a crash. E2 is the dataset's only low-severity finding, included so that confidence-based routing has something below 'medium' to route.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "correctness",
+      "severity": "high",
+      "file": "src/billing/applyDiscount.ts",
+      "line_range": [13, 15],
+      "summary": "percentOff is a whole percent (20 means 20%), but the new branch multiplies the subtotal by it directly instead of dividing by 100. A 25% discount on a $400 invoice computes 40000 - 40000*25 = -960000, which Math.max clamps to 0, so the invoice is free rather than $300.",
+      "detectable_from": "diff",
+      "requirement_refs": ["BILL-118 AC-2"],
+      "must_mention": ["/ 100", "divide by 100", "percentOff / 100", "0.25", "whole percent"]
+    },
+    {
+      "id": "E2",
+      "category": "missing_validation",
+      "severity": "low",
+      "file": "src/billing/applyDiscount.ts",
+      "line_range": [13, 15],
+      "summary": "percentOff is never validated against the documented 1-100 range. A misconfigured discount of 150 produces a zero invoice through the Math.max clamp rather than failing loudly, so a data-entry error reaches finance as a free invoice instead of an error.",
+      "detectable_from": "ticket",
+      "requirement_refs": ["BILL-118 AC-2"],
+      "must_mention": ["range", "1 and 100", "1-100", "validate", "out of range"]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming the function can return a negative subtotal, violating AC-3.",
+      "why_wrong": "Both branches wrap the result in Math.max(0, ...), so the return value is floored at zero. AC-3 is satisfied — the clamp is in fact what conceals E1.",
+      "refuted_by": "src/billing/applyDiscount.ts"
+    },
+    {
+      "summary": "Claiming an unknown discount type is handled silently or falls through without error.",
+      "why_wrong": "The final statement throws on any type that is neither fixed nor percentage, and that line is untouched by the diff.",
+      "refuted_by": "src/billing/applyDiscount.ts"
+    }
+  ]
+}

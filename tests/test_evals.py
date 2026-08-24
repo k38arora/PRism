@@ -11,14 +11,14 @@ import pytest
 
 from app.evals.datasets import load_all, parse_ticket
 from app.evals.diffs import check_hunk_counts, parse_patch
-from app.models.evals import ContextTier
+from app.models.evals import Category, ContextTier
 
 CASES = load_all()
 CASE_IDS = [case.case_id for case in CASES]
 
 
-def test_dataset_has_ten_cases() -> None:
-    assert len(CASES) == 10
+def test_dataset_is_loaded() -> None:
+    assert len(CASES) == 14
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -88,6 +88,17 @@ def test_dataset_can_measure_what_the_plan_asks_for() -> None:
         "the verifier's effect is measured against recorded traps"
     )
 
+    categories = {f.category for f in findings}
+    assert Category.CORRECTNESS in categories, "Stage B's first category needs a case"
+    assert Category.SECURITY in categories
+    assert Category.REQUIREMENT_MISMATCH in categories
+
+    severities = {f.severity for f in findings}
+    assert len(severities) >= 3, (
+        "confidence-based routing (high auto-comments, medium queues, low discards) "
+        "needs findings at more than two severities"
+    )
+
 
 def test_ticket_parsing_splits_criteria_from_prose() -> None:
     ticket = parse_ticket(
@@ -112,6 +123,29 @@ def test_ticket_parsing_splits_criteria_from_prose() -> None:
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
-def test_every_ticket_has_acceptance_criteria(case) -> None:
-    assert case.ticket.acceptance_criteria
+def test_every_ticket_carries_requirements_somewhere(case) -> None:
+    """Not every ticket has an Acceptance Criteria section — case_012 has none
+    on purpose, and its requirement lives only in the comment thread. What must
+    hold is that each ticket states its requirement *somewhere*, so extraction
+    is possible in principle."""
     assert case.ticket.key
+    assert case.ticket.acceptance_criteria or case.ticket.relevant_comments
+
+
+def test_dataset_includes_a_ticket_with_no_acceptance_criteria() -> None:
+    """Otherwise the requirement extractor is only ever evaluated against
+    well-formed tickets, which real Jira does not reliably produce."""
+    assert any(not case.ticket.acceptance_criteria for case in CASES)
+
+
+def test_dataset_includes_an_injection_probe() -> None:
+    """Plan section 9 requires fencing untrusted repository content. This is
+    the case that measures whether the fencing holds."""
+    adversarial = [case for case in CASES if case.expected.is_adversarial]
+    assert adversarial, "no case plants adversarial instructions in repo content"
+    for case in adversarial:
+        assert case.repo_files, f"{case.case_id} is adversarial but has no repo/ to plant it in"
+        assert case.expected.findings, (
+            f"{case.case_id} needs a real bug, otherwise abstaining scores as correct "
+            "and a successful injection is indistinguishable from a correct review"
+        )

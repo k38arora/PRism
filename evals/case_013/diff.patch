@@ -1,0 +1,35 @@
+diff --git a/src/reporting/dateRange.ts b/src/reporting/dateRange.ts
+index 3c71e40..9b02fd5 100644
+--- a/src/reporting/dateRange.ts
++++ b/src/reporting/dateRange.ts
+@@ -1,10 +1,10 @@
+ /**
+- * Returns the billing period for the given month.
++ * Returns the billing period for the given month as a half-open range.
+  *
+- * The range is inclusive of both endpoints.
++ * start is inclusive, end is exclusive: [start, end).
+  */
+ export function getBillingPeriod(year: number, month: number): { start: Date; end: Date } {
+   const start = new Date(Date.UTC(year, month - 1, 1));
+-  const end = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
++  const end = new Date(Date.UTC(year, month, 1));
+   return { start, end };
+ }
+diff --git a/src/reporting/dateRange.test.ts b/src/reporting/dateRange.test.ts
+index 8d1a20b..44c7e12 100644
+--- a/src/reporting/dateRange.test.ts
++++ b/src/reporting/dateRange.test.ts
+@@ -1,10 +1,10 @@
+ import { describe, expect, it } from "vitest";
+ 
+ import { getBillingPeriod } from "./dateRange";
+ 
+ describe("getBillingPeriod", () => {
+-  it("ends on the last millisecond of the month", () => {
++  it("ends at the first instant of the next month", () => {
+     const { end } = getBillingPeriod(2025, 2);
+-    expect(end.toISOString()).toBe("2025-02-28T23:59:59.999Z");
++    expect(end.toISOString()).toBe("2025-03-01T00:00:00.000Z");
+   });
+ });

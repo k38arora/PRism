@@ -113,24 +113,51 @@ def main() -> int:
         )
 
     findings = [f for c in cases for f in c.expected.findings]
-    tier_counts = Counter(f.detectable_from for f in findings)
-    category_counts = Counter(f.category for f in findings)
+    tier_counts = Counter(f.detectable_from.value for f in findings)
+    category_counts = Counter(f.category.value for f in findings)
+    severity_counts = Counter(f.severity.value for f in findings)
     clean = [c for c in cases if c.expected.is_clean]
+    adversarial = [c for c in cases if c.expected.is_adversarial]
+    no_criteria = [c for c in cases if not c.ticket.acceptance_criteria]
+    modifications = sum(
+        1 for c in cases for p in parse_patch(c.diff) if not p.is_new_file and not p.is_deleted
+    )
 
     print("-" * 62)
     traps = sum(len(c.expected.known_false_positives) for c in cases)
     print(f"{len(cases)} cases, {len(findings)} expected findings, {traps} recorded traps")
-    print(f"  by tier:     {dict(tier_counts)}")
-    print(f"  by category: {dict(category_counts)}")
-    print(f"  clean cases: {[c.case_id for c in clean]}")
+    print(f"  by tier:      {dict(tier_counts)}")
+    print(f"  by category:  {dict(category_counts)}")
+    print(f"  by severity:  {dict(severity_counts)}")
+    print(f"  clean cases:  {[c.case_id for c in clean]}")
+    print(f"  no-AC tickets:{[c.case_id for c in no_criteria]}")
+    print(f"  injection:    {[c.case_id for c in adversarial]}")
+    print(f"  modified-file patches: {modifications}")
 
+    # Each warning names a metric that becomes uncomputable if the dataset
+    # drifts past it. They are warnings, not failures — the dataset can be
+    # legitimately mid-edit — but none should be standing when a phase ships.
     warnings: list[str] = []
     if not clean:
         warnings.append("No clean case — abstention rate cannot be measured.")
-    if tier_counts[ContextTier.REPO] == 0:
+    if not tier_counts.get("repo"):
         warnings.append("No repo-tier finding — the context experiment has nothing to show.")
-    if tier_counts[ContextTier.TICKET] == 0:
+    if not tier_counts.get("ticket"):
         warnings.append("No ticket-tier finding — requirement recall cannot be measured.")
+    if not category_counts.get("correctness"):
+        warnings.append("No correctness finding — Stage B's first category is untested.")
+    if len(severity_counts) < 3:
+        warnings.append("Fewer than three severities — confidence routing has nothing to route.")
+    if not no_criteria:
+        warnings.append(
+            "Every ticket has acceptance criteria — the extractor is only tested on tidy input."
+        )
+    if not adversarial:
+        warnings.append("No injection probe — plan section 9's defence is unmeasured.")
+    if modifications == 0:
+        warnings.append(
+            "Every patch adds a whole new file — no case tests reading around a change."
+        )
     for warning in warnings:
         print(f"  WARNING: {warning}")
 

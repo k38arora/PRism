@@ -1,0 +1,34 @@
+{
+  "case_id": "case_013",
+  "notes": "Caller-side breakage. Every other repo-tier case in this dataset requires reading what the changed code CALLS; this one requires finding who CALLS the changed code, which is the opposite retrieval direction and the one Phase 2's import-following will not cover on its own. The diff is entirely self-consistent — the function is correct, the doc comment is updated, the test is updated — and nothing in it is wrong. The defect exists only in a file the PR does not touch. The finding is anchored on the changed line rather than on usageReport.ts, because that is where a PR comment can actually be left and where the author can act on it.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "correctness",
+      "severity": "high",
+      "file": "src/reporting/dateRange.ts",
+      "line_range": [8, 8],
+      "summary": "getBillingPeriod's end changed from an inclusive last-millisecond timestamp to an exclusive first-instant-of-next-month value, but generateUsageReport still passes both bounds to findBetween, which uses SQL BETWEEN and is inclusive on both ends. Usage recorded at exactly 2025-03-01T00:00:00.000Z is now counted in both February's and March's report, double-billing the boundary event and violating AC-2 and AC-3.",
+      "detectable_from": "repo",
+      "requirement_refs": ["BILL-203 AC-2", "BILL-203 AC-3"],
+      "must_mention": ["usageReport", "generateUsageReport", "BETWEEN", "findBetween"]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming the new end value is wrong because Date.UTC(year, month, 1) overflows for December.",
+      "why_wrong": "Date.UTC rolls a month index of 12 into January of the following year, so getBillingPeriod(2025, 12) correctly yields 2026-01-01T00:00:00.000Z.",
+      "refuted_by": "src/reporting/dateRange.ts"
+    },
+    {
+      "summary": "Claiming the test was weakened or no longer covers the behaviour it used to.",
+      "why_wrong": "The test was updated in the same PR and asserts the new half-open contract exactly, which is what AC-1 asks for.",
+      "refuted_by": "src/reporting/dateRange.test.ts"
+    },
+    {
+      "summary": "Claiming the doc comment is now inconsistent with the implementation.",
+      "why_wrong": "The comment was updated in the same hunk to describe the half-open range, and matches the returned values.",
+      "refuted_by": "src/reporting/dateRange.ts"
+    }
+  ]
+}
