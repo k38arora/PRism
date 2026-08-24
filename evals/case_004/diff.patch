@@ -1,0 +1,49 @@
+diff --git a/src/projects/deleteProject.route.ts b/src/projects/deleteProject.route.ts
+new file mode 100644
+index 0000000..c9a2b18
+--- /dev/null
++++ b/src/projects/deleteProject.route.ts
+@@ -0,0 +1,21 @@
++import { Router } from "express";
++
++import { db } from "../db";
++import { HttpError } from "../http/errors";
++import { requireAuth } from "../http/middleware/requireAuth";
++
++export const projectRouter = Router();
++
++projectRouter.delete("/projects/:id", requireAuth, async (req, res) => {
++  const project = await db.projects.findById(req.params.id);
++  if (!project) {
++    throw new HttpError(404, "Project not found");
++  }
++
++  if (project.workspaceId !== req.user.workspaceId) {
++    throw new HttpError(404, "Project not found");
++  }
++
++  await db.projects.softDelete(project.id, req.user.id);
++  res.status(204).send();
++});
+diff --git a/web/src/components/ProjectSettings.tsx b/web/src/components/ProjectSettings.tsx
+index 4f8b201..a77c3e9 100644
+--- a/web/src/components/ProjectSettings.tsx
++++ b/web/src/components/ProjectSettings.tsx
+@@ -14,12 +14,17 @@ interface Props {
+ }
+ 
+ export function ProjectSettings({ project }: Props) {
+   const { user } = useSession();
+ 
+   return (
+     <section className="project-settings">
+       <h2>{project.name}</h2>
+       <ProjectMetadata project={project} />
++      {user.role === "admin" && (
++        <button className="danger" onClick={() => deleteProject(project.id)}>
++          Delete project
++        </button>
++      )}
+     </section>
+   );
+ }

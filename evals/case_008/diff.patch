@@ -1,0 +1,58 @@
+diff --git a/web/src/hooks/useDebouncedSearch.ts b/web/src/hooks/useDebouncedSearch.ts
+new file mode 100644
+index 0000000..d0f4a3e
+--- /dev/null
++++ b/web/src/hooks/useDebouncedSearch.ts
+@@ -0,0 +1,52 @@
++import { useEffect, useState } from "react";
++
++import { searchProducts } from "../api/search";
++import type { Product } from "../types/product";
++
++const DEBOUNCE_MS = 300;
++
++export interface SearchState {
++  results: Product[];
++  loading: boolean;
++  error: string | null;
++}
++
++const IDLE: SearchState = { results: [], loading: false, error: null };
++
++export function useDebouncedSearch(query: string): SearchState {
++  const [state, setState] = useState<SearchState>(IDLE);
++
++  useEffect(() => {
++    if (query.trim() === "") {
++      setState(IDLE);
++      return;
++    }
++
++    const controller = new AbortController();
++
++    const timer = setTimeout(async () => {
++      setState((previous) => ({ ...previous, loading: true, error: null }));
++
++      try {
++        const results = await searchProducts(query, { signal: controller.signal });
++        setState({ results, loading: false, error: null });
++      } catch {
++        if (controller.signal.aborted) {
++          return;
++        }
++        setState({
++          results: [],
++          loading: false,
++          error: "Search failed, please try again",
++        });
++      }
++    }, DEBOUNCE_MS);
++
++    return () => {
++      clearTimeout(timer);
++      controller.abort();
++    };
++  }, [query]);
++
++  return state;
++}

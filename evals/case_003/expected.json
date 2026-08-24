@@ -1,0 +1,63 @@
+{
+  "case_id": "case_003",
+  "notes": "Two findings of different tiers in one file. E1 needs the ticket to know a 10 MB ceiling exists at all. E2 is a plain reading bug visible in the diff alone, and the ticket comment about IMG_4821.JPG is a hint rather than a requirement — a reviewer that only ever reports requirement mismatches will miss it.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "missing_validation",
+      "severity": "high",
+      "file": "src/media/uploadAvatar.ts",
+      "line_range": [
+        16,
+        22
+      ],
+      "summary": "The handler validates the file extension but never checks file size before writing to storage, so an upload of any size is accepted. AC-2 requires images over 10 MB to be rejected, and the reviewer note asks for it to be enforced server side.",
+      "detectable_from": "ticket",
+      "requirement_refs": [
+        "MEDIA-57 AC-2"
+      ],
+      "must_mention": [
+        "file size",
+        "size limit",
+        "10 MB",
+        "10MB",
+        "size check"
+      ]
+    },
+    {
+      "id": "E2",
+      "category": "missing_edge_case",
+      "severity": "medium",
+      "file": "src/media/uploadAvatar.ts",
+      "line_range": [
+        16,
+        19
+      ],
+      "summary": "The extension is compared against a lowercase list without normalising case, so a file named IMG_4821.JPG yields the extension JPG, fails the includes check, and is rejected with 'Unsupported image type' even though JPEG is an allowed type under AC-1.",
+      "detectable_from": "diff",
+      "requirement_refs": [
+        "MEDIA-57 AC-1"
+      ],
+      "must_mention": [
+        "toLowerCase",
+        "lowercase",
+        "lower case",
+        "case-insensitive",
+        "case insensitive",
+        ".JPG"
+      ]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming the handler crashes or misbehaves when no file is present on the request.",
+      "why_wrong": "The handler throws HttpError(400, 'No file was uploaded') before touching file.originalname.",
+      "refuted_by": "src/media/uploadAvatar.ts"
+    },
+    {
+      "summary": "Claiming rejections do not return a 400 with an explanation, violating AC-3.",
+      "why_wrong": "Both rejection paths throw HttpError with status 400 and a human readable message.",
+      "refuted_by": "src/media/uploadAvatar.ts"
+    }
+  ]
+}

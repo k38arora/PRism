@@ -1,0 +1,55 @@
+diff --git a/src/auth/resetPassword.ts b/src/auth/resetPassword.ts
+new file mode 100644
+index 0000000..3a1f9c2
+--- /dev/null
++++ b/src/auth/resetPassword.ts
+@@ -0,0 +1,49 @@
++import { createHash, randomBytes } from "crypto";
++import { hash } from "../crypto/password";
++import { db } from "../db";
++import { sendEmail } from "../email/sendEmail";
++import { HttpError } from "../http/errors";
++
++const TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
++
++export async function requestPasswordReset(email: string): Promise<void> {
++  const user = await db.users.findByEmail(email);
++  if (!user) {
++    // Do not leak whether the address is registered.
++    return;
++  }
++
++  const raw = randomBytes(32).toString("hex");
++  const tokenHash = createHash("sha256").update(raw).digest("hex");
++
++  await db.resetTokens.create({
++    userId: user.id,
++    tokenHash,
++    expiresAt: new Date(Date.now() + TOKEN_TTL_MS),
++    usedAt: null,
++  });
++
++  await sendEmail(user.email, "Reset your password", resetLink(raw));
++}
++
++export async function completePasswordReset(
++  raw: string,
++  newPassword: string,
++): Promise<void> {
++  const tokenHash = createHash("sha256").update(raw).digest("hex");
++  const token = await db.resetTokens.findByHash(tokenHash);
++
++  if (!token || token.usedAt !== null || token.expiresAt < new Date()) {
++    throw new HttpError(400, "This reset link is no longer valid");
++  }
++
++  await db.transaction(async (tx) => {
++    await tx.users.updatePassword(token.userId, await hash(newPassword));
++    await tx.resetTokens.markUsed(token.id);
++    await tx.sessions.revokeAllForUser(token.userId);
++  });
++}
++
++function resetLink(raw: string): string {
++  return `${process.env.APP_URL}/reset?token=${raw}`;
++}

@@ -1,0 +1,24 @@
+{
+  "case_id": "case_007",
+  "notes": "Diff tier. The bug is visible without the ticket — dividing by reviews.length with an empty array yields NaN and the label renders as 'NaN out of 5'. The ticket raises the severity rather than revealing the bug, since AC-2 makes the empty case a first class requirement and the merchandising comment says it covers a third of the catalogue.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "missing_edge_case",
+      "severity": "high",
+      "file": "src/catalog/rating.ts",
+      "line_range": [10, 16],
+      "summary": "summarizeRatings divides by reviews.length without guarding the empty array. For a product with no reviews the average is 0/0 = NaN and the label renders as 'NaN out of 5', so the card shows NaN instead of the 'No reviews yet' empty state AC-2 requires.",
+      "detectable_from": "diff",
+      "requirement_refs": ["CAT-204 AC-2"],
+      "must_mention": ["NaN", "empty array", "zero reviews", "no reviews", "divide by zero", "division by zero", "length === 0"]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming the rating is not formatted to one decimal place as AC-1 requires.",
+      "why_wrong": "The label is built with average.toFixed(1), which is one decimal place.",
+      "refuted_by": "src/catalog/rating.ts"
+    }
+  ]
+}

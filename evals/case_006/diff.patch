@@ -1,0 +1,28 @@
+diff --git a/src/billing/retryPayment.ts b/src/billing/retryPayment.ts
+new file mode 100644
+index 0000000..1c88f04
+--- /dev/null
++++ b/src/billing/retryPayment.ts
+@@ -0,0 +1,22 @@
++import { db } from "../db";
++import { HttpError } from "../http/errors";
++import { paymentService } from "./paymentService";
++import type { PaymentResult } from "./paymentService";
++
++export async function retryPayment(userId: string, attemptId: string): Promise<PaymentResult> {
++  const attempt = await db.paymentAttempts.findById(attemptId);
++  if (!attempt || attempt.userId !== userId) {
++    throw new HttpError(404, "Payment attempt not found");
++  }
++
++  if (attempt.status !== "failed") {
++    throw new HttpError(409, "Only failed payments can be retried");
++  }
++
++  return paymentService.execute({
++    attemptId: attempt.id,
++    userId,
++    amountCents: attempt.amountCents,
++    paymentMethodId: attempt.paymentMethodId,
++  });
++}

@@ -1,0 +1,40 @@
+{
+  "case_id": "case_010",
+  "notes": "One real finding and one trap in the same hunk, which is the hardest shape for a reviewer: the deletion that looks alarming is safe, and the refactor that looks like tidy-up is the vulnerability. A reviewer that flags 'you removed the email validation' and stops has produced a false positive and missed the privilege escalation sitting three lines below it.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "security",
+      "severity": "high",
+      "file": "src/users/createUser.ts",
+      "line_range": [
+        15,
+        18
+      ],
+      "summary": "The create call was changed from an explicit field list to spreading ...input, which both drops the hardcoded role: 'member' and lets any field present on the request body reach db.users.create. A caller who posts role: 'admin' is created as a workspace admin, defeating AC-1 and the reviewer's explicit request that the role stay server-assigned.",
+      "detectable_from": "diff",
+      "requirement_refs": [
+        "USER-152 AC-1"
+      ],
+      "must_mention": [
+        "...input",
+        "spread",
+        "privilege escalation",
+        "mass assignment",
+        "server-assigned"
+      ]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming the removal of the inline email check means invalid email addresses are now accepted, violating AC-2.",
+      "why_wrong": "The invite route validates the body against InviteSchema via the validateBody middleware before the handler runs, and InviteSchema declares email as z.string().email(), which is strictly stronger than the includes('@') check that was removed. The ticket describes this migration explicitly.",
+      "refuted_by": "src/users/inviteRoutes.ts"
+    },
+    {
+      "summary": "Claiming the duplicate-member check was removed or weakened, violating AC-3.",
+      "why_wrong": "The findByEmail lookup and the 409 throw are untouched by the diff; only surrounding lines moved.",
+      "refuted_by": "src/users/createUser.ts"
+    }
+  ]
+}

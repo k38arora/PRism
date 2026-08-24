@@ -1,0 +1,32 @@
+diff --git a/src/media/uploadAvatar.ts b/src/media/uploadAvatar.ts
+new file mode 100644
+index 0000000..b41d70a
+--- /dev/null
++++ b/src/media/uploadAvatar.ts
+@@ -0,0 +1,26 @@
++import { randomUUID } from "crypto";
++import type { Request, Response } from "express";
++
++import { db } from "../db";
++import { HttpError } from "../http/errors";
++import { storage } from "../storage";
++
++const ALLOWED_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
++
++export async function uploadAvatar(req: Request, res: Response): Promise<void> {
++  const file = req.file;
++  if (!file) {
++    throw new HttpError(400, "No file was uploaded");
++  }
++
++  const extension = file.originalname.split(".").pop() ?? "";
++  if (!ALLOWED_EXTENSIONS.includes(extension)) {
++    throw new HttpError(400, `Unsupported image type: .${extension}`);
++  }
++
++  const key = `avatars/${req.user.id}/${randomUUID()}.${extension}`;
++  await storage.put(key, file.buffer, { contentType: file.mimetype });
++  await db.users.setAvatarKey(req.user.id, key);
++
++  res.json({ avatarUrl: storage.publicUrl(key) });
++}

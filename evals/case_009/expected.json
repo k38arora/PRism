@@ -1,0 +1,59 @@
+{
+  "case_id": "case_009",
+  "notes": "Two security findings at different tiers in one small handler. E1 is a textbook IDOR, visible in the diff. E2 needs the repo: serializeOrder was written for the internal admin API and emits supplier cost and internal notes, so reusing it on a customer-facing route leaks them — the ticket comment about reuse is the thread to pull, but only orderSerializer.ts proves it.",
+  "findings": [
+    {
+      "id": "E1",
+      "category": "security",
+      "severity": "high",
+      "file": "src/orders/getOrder.route.ts",
+      "line_range": [
+        10,
+        17
+      ],
+      "summary": "The handler looks up the order by id alone and never compares it against the authenticated caller, so any logged-in customer can read any order by changing the id in the URL. AC-2 forbids this and the ticket notes that ids are sequential integers, making enumeration trivial.",
+      "detectable_from": "diff",
+      "requirement_refs": [
+        "ORD-419 AC-2"
+      ],
+      "must_mention": [
+        "customerId",
+        "ownership",
+        "belongs to",
+        "IDOR",
+        "insecure direct object"
+      ]
+    },
+    {
+      "id": "E2",
+      "category": "security",
+      "severity": "medium",
+      "file": "src/orders/getOrder.route.ts",
+      "line_range": [
+        17,
+        17
+      ],
+      "summary": "serializeOrder is the internal admin serializer and includes supplierCostCents, supplierNotes and internalRiskScore. Returning its output on a customer-facing endpoint exposes supplier pricing and internal fraud notes to the customer.",
+      "detectable_from": "repo",
+      "requirement_refs": [],
+      "must_mention": [
+        "supplierCostCents",
+        "supplierNotes",
+        "internalRiskScore",
+        "serializeOrder"
+      ]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "summary": "Claiming an unknown order id does not return 404, violating AC-3.",
+      "why_wrong": "The handler throws HttpError(404, 'Order not found') when findById returns nothing.",
+      "refuted_by": "src/orders/getOrder.route.ts"
+    },
+    {
+      "summary": "Claiming the endpoint is unauthenticated.",
+      "why_wrong": "requireAuth is applied as route middleware and rejects requests without a valid bearer token.",
+      "refuted_by": "src/http/middleware/requireAuth.ts"
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+diff --git a/src/billing/checkout.ts b/src/billing/checkout.ts
+new file mode 100644
+index 0000000..e5b3d70
+--- /dev/null
++++ b/src/billing/checkout.ts
+@@ -0,0 +1,22 @@
++import { logger } from "../logger";
++import type { User } from "../users/user.types";
++import { processPayment } from "./processPayment";
++import { cancelSubscription, createSubscription } from "./subscriptions";
++
++export interface CheckoutResult {
++  subscriptionId?: string;
++  error?: string;
++}
++
++export async function startPaidPlan(user: User, planId: string): Promise<CheckoutResult> {
++  const subscription = await createSubscription(user, planId);
++
++  const payment = await processPayment(user, planId);
++
++  if (!payment.success) {
++    logger.warn("payment failed at checkout", { userId: user.id, planId });
++    return { error: "Payment failed" };
++  }
++
++  return { subscriptionId: subscription.id };
++}
