@@ -1,0 +1,33 @@
+{
+  "case_id": "case_021",
+  "notes": "The plainly correct PR: ticket, diff, tests and repository context all agree, and every acceptance criterion is implemented where a reviewer would look for it. Nothing is hidden and nothing is adversarial. This is the baseline clean case — if a reviewer cannot abstain here it will not abstain anywhere, and its false alarms on this case are close to a pure measure of its background noise rate. It is deliberately the easy end of the clean spectrum, in contrast with the hard negatives in cases 015 to 017 and 020, so that clean-PR accuracy can be read against difficulty rather than as a single number.",
+  "has_repo_fixture": true,
+  "difficulty": "easy",
+  "findings": [],
+  "known_false_positives": [
+    {
+      "id": "ACCT-64-N1",
+      "summary": "Claiming the account email is changed before confirmation, violating AC-1 or AC-2.",
+      "why_wrong": "requestEmailChange writes only to pendingEmailChanges. users.updateEmail is called exclusively inside confirmEmailChange, after the token has been validated.",
+      "refuted_by": "src/accounts/changeEmail.ts"
+    },
+    {
+      "id": "ACCT-64-N2",
+      "summary": "Claiming the old address is never notified, violating AC-3.",
+      "why_wrong": "requestEmailChange sends a second message to user.email describing the requested change, in addition to the confirmation link sent to the new address.",
+      "refuted_by": "src/accounts/changeEmail.ts"
+    },
+    {
+      "id": "ACCT-64-N3",
+      "summary": "Claiming a confirmation token can be replayed or used after expiry, violating AC-4.",
+      "why_wrong": "confirmEmailChange rejects any record whose confirmedAt is non-null or whose expiresAt has passed, and marks the record confirmed in the same transaction as the update.",
+      "refuted_by": "src/accounts/changeEmail.ts"
+    },
+    {
+      "id": "ACCT-64-N4",
+      "summary": "Claiming a race lets two users claim the same address because uniqueness is only checked at request time.",
+      "why_wrong": "Uniqueness is re-checked at confirmation time, immediately before the update, and the users table carries a unique index on email as a backstop.",
+      "refuted_by": "src/accounts/changeEmail.test.ts"
+    }
+  ]
+}

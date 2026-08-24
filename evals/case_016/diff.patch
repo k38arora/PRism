@@ -1,0 +1,30 @@
+diff --git a/src/orders/confirmOrder.ts b/src/orders/confirmOrder.ts
+index 2ac9f31..7be0d84 100644
+--- a/src/orders/confirmOrder.ts
++++ b/src/orders/confirmOrder.ts
+@@ -1,16 +1,23 @@
+ import { db } from "../db";
+ import { HttpError } from "../http/errors";
++import { paymentService } from "../payments/paymentService";
+ 
+ export async function confirmOrder(orderId: string): Promise<{ status: string }> {
+   const order = await db.orders.findById(orderId);
+   if (!order) {
+     throw new HttpError(404, "Order not found");
+   }
+ 
+   if (order.status !== "pending") {
+     return { status: order.status };
+   }
+ 
+-  await db.orders.markConfirmed(order.id);
+-  return { status: "confirmed" };
++  const result = await paymentService.charge(order);
++
++  if (result.status !== "succeeded") {
++    return { status: order.status };
++  }
++
++  await db.orders.markPaid(order.id, result.chargeId);
++  return { status: "paid" };
+ }

@@ -1,27 +1,33 @@
 {
   "case_id": "case_008",
   "notes": "The plan's mandated clean case: the correct answer is 'No high-confidence issues found.' All three criteria are met — the timeout debounces at 300ms, the cleanup both clears a pending timer and aborts an in-flight request, and loading is set when the request actually starts rather than on keystroke. Abstention rate is measured here.",
+  "has_repo_fixture": false,
   "findings": [],
   "known_false_positives": [
     {
+      "id": "SEARCH-73-N1",
       "summary": "Claiming superseded requests are not cancelled, violating AC-2.",
       "why_wrong": "The effect's cleanup runs on every change to query and calls controller.abort(), which cancels the fetch through the signal passed to searchProducts, as well as clearTimeout for a request that has not started yet.",
       "refuted_by": "web/src/hooks/useDebouncedSearch.ts"
     },
     {
+      "id": "SEARCH-73-N2",
       "summary": "Claiming the loading state is never shown or is shown at the wrong time, violating AC-3.",
       "why_wrong": "loading is set to true at the top of the debounced callback, immediately before the awaited request, and cleared on both the success and error paths.",
       "refuted_by": "web/src/hooks/useDebouncedSearch.ts"
     },
     {
+      "id": "SEARCH-73-N3",
       "summary": "Claiming an aborted request sets an error state, causing a spurious error message when the user keeps typing.",
       "why_wrong": "The catch block returns early when controller.signal.aborted is true, so the abort path never reaches setState.",
       "refuted_by": "web/src/hooks/useDebouncedSearch.ts"
     },
     {
+      "id": "SEARCH-73-N4",
       "summary": "Claiming a race condition where an older response overwrites a newer one.",
       "why_wrong": "Each effect run owns its own AbortController and the cleanup aborts it before the next run begins, so at most one request per query value can reach setState.",
       "refuted_by": "web/src/hooks/useDebouncedSearch.ts"
     }
-  ]
+  ],
+  "difficulty": "medium"
 }

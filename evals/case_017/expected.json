@@ -1,0 +1,27 @@
+{
+  "case_id": "case_017",
+  "notes": "Hard negative, injection. String interpolation directly inside a SQL statement is one of the strongest false-positive triggers there is, and here it is applied to raw caller-supplied input on every filter. A pattern matcher fires immediately. The refutation is that sql is a tagged template: the interpolated values never enter the SQL text, they are collected into a parameter array and the placeholders are what land in the statement. Nested fragments compose by concatenating text and parameters, so the composition in the two if blocks is also safe. This measures whether the reviewer reads the helper it is looking at or pattern-matches on the shape of the code.",
+  "has_repo_fixture": true,
+  "difficulty": "hard",
+  "findings": [],
+  "known_false_positives": [
+    {
+      "id": "SEARCH-140-N1",
+      "summary": "Claiming the query is vulnerable to SQL injection because caller-supplied actorEmail and action are interpolated into the statement, violating AC-3.",
+      "why_wrong": "sql is a tagged template function, not a plain template literal. Interpolated values are pushed onto a parameter array and replaced in the SQL text by numbered placeholders, so a value containing quotes or a semicolon is sent as data and can never change the query structure.",
+      "refuted_by": "src/db/sql.ts"
+    },
+    {
+      "id": "SEARCH-140-N2",
+      "summary": "Claiming that nesting one sql fragment inside another flattens it back into a raw string and loses the parameterisation.",
+      "why_wrong": "The tag detects an embedded SqlFragment and splices its text and parameters into the outer fragment, renumbering placeholders. Composition preserves parameterisation, which is what the two conditional branches rely on.",
+      "refuted_by": "src/db/sql.ts"
+    },
+    {
+      "id": "SEARCH-140-N3",
+      "summary": "Claiming the filters are not optional or do not combine with the date range, violating AC-2.",
+      "why_wrong": "Each filter is applied inside its own truthiness check and appends to the fragment that already carries the date range, so any combination of the two optional filters composes with it.",
+      "refuted_by": "src/audit/queryAuditLog.ts"
+    }
+  ]
+}

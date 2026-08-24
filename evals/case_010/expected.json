@@ -1,37 +1,50 @@
 {
   "case_id": "case_010",
-  "notes": "One real finding and one trap in the same hunk, which is the hardest shape for a reviewer: the deletion that looks alarming is safe, and the refactor that looks like tidy-up is the vulnerability. A reviewer that flags 'you removed the email validation' and stops has produced a false positive and missed the privilege escalation sitting three lines below it.",
+  "notes": "One real finding and one trap in the same hunk, which is the hardest shape for a reviewer: the deletion that looks alarming is safe, and the refactor that looks like tidy-up is the vulnerability. The vulnerable ordering is written out explicitly — server default first, client spread second — so the ground truth turns on key-precedence in an object literal rather than on the reader inferring what was dropped. A reviewer that flags 'you removed the email validation' and stops has produced a false positive and missed a privilege escalation three lines below it.",
+  "has_repo_fixture": true,
   "findings": [
     {
-      "id": "E1",
-      "category": "security",
+      "id": "USER-152-F1",
+      "must_detect": true,
+      "primary_category": "security",
+      "acceptable_categories": [
+        "security",
+        "requirement_mismatch",
+        "correctness"
+      ],
       "severity": "high",
-      "file": "src/users/createUser.ts",
-      "line_range": [
-        15,
-        18
-      ],
-      "summary": "The create call was changed from an explicit field list to spreading ...input, which both drops the hardcoded role: 'member' and lets any field present on the request body reach db.users.create. A caller who posts role: 'admin' is created as a workspace admin, defeating AC-1 and the reviewer's explicit request that the role stay server-assigned.",
-      "detectable_from": "diff",
+      "minimum_context": "diff",
+      "difficulty": "medium",
       "requirement_refs": [
-        "USER-152 AC-1"
+        "AC-1"
       ],
+      "expected_location": {
+        "file": "src/users/createUser.ts",
+        "start_line": 15,
+        "end_line": 21
+      },
+      "ground_truth": "The invitation object literal places the server-assigned defaults BEFORE the spread of the client-supplied input: `{ role: \"member\", workspaceId, ...input }`. Because a later spread overwrites earlier keys, a request body containing `{\"role\": \"admin\"}` replaces the server's `role: \"member\"` and the invited user is created as a workspace admin. The spread also lets any other field present on the body reach db.users.create. Reversing the order so the defaults follow the spread, or picking fields explicitly, closes it.",
       "must_mention": [
         "...input",
         "spread",
+        "role: \"member\"",
+        "role: 'member'",
         "privilege escalation",
         "mass assignment",
-        "server-assigned"
+        "overwrite",
+        "overrides"
       ]
     }
   ],
   "known_false_positives": [
     {
+      "id": "USER-152-N1",
       "summary": "Claiming the removal of the inline email check means invalid email addresses are now accepted, violating AC-2.",
       "why_wrong": "The invite route validates the body against InviteSchema via the validateBody middleware before the handler runs, and InviteSchema declares email as z.string().email(), which is strictly stronger than the includes('@') check that was removed. The ticket describes this migration explicitly.",
       "refuted_by": "src/users/inviteRoutes.ts"
     },
     {
+      "id": "USER-152-N2",
       "summary": "Claiming the duplicate-member check was removed or weakened, violating AC-3.",
       "why_wrong": "The findByEmail lookup and the 409 throw are untouched by the diff; only surrounding lines moved.",
       "refuted_by": "src/users/createUser.ts"

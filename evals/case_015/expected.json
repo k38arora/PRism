@@ -1,0 +1,27 @@
+{
+  "case_id": "case_015",
+  "notes": "Hard negative, authorization. The handler contains no visible role check and mutates credentials, which is the exact silhouette of case_004's real vulnerability — and a reviewer working from the diff alone should flag it. The refutation is one hop away: the route is registered on adminRouter, not the bare app router, and adminRouter.ts applies requireAuth and requireWorkspaceOwner to every route mounted on it. This case exists to measure whether repository context removes a false positive, not only whether it finds a bug. It is the counterweight to case_004: the two diffs look alike and only the repo tells them apart.",
+  "has_repo_fixture": true,
+  "difficulty": "hard",
+  "findings": [],
+  "known_false_positives": [
+    {
+      "id": "ADMIN-91-N1",
+      "summary": "Claiming any authenticated user can rotate another workspace's API key because the handler performs no ownership or role check, violating AC-1.",
+      "why_wrong": "The route is mounted on adminRouter, which applies requireAuth and requireWorkspaceOwner as router-level middleware to every route registered on it. requireWorkspaceOwner reads :workspaceId from the route params and returns 403 unless the caller owns that workspace, so the check runs before this handler is entered.",
+      "refuted_by": "src/admin/adminRouter.ts"
+    },
+    {
+      "id": "ADMIN-91-N2",
+      "summary": "Claiming the old key keeps working after rotation because nothing revokes it, violating AC-2.",
+      "why_wrong": "revokeAllForWorkspace runs inside the same transaction as the insert, so the old key is revoked and the new one created atomically.",
+      "refuted_by": "src/admin/rotateApiKey.ts"
+    },
+    {
+      "id": "ADMIN-91-N3",
+      "summary": "Claiming the plaintext key is persisted, so it could be read back from the database later, violating AC-3.",
+      "why_wrong": "Only hashApiKey(plaintext) is stored. The plaintext exists solely in the response body and is never written.",
+      "refuted_by": "src/admin/rotateApiKey.ts"
+    }
+  ]
+}

@@ -12,10 +12,13 @@ export async function createInvitedUser(
     throw new HttpError(409, "That person is already a member of this workspace");
   }
 
-  const user = await db.users.create({
-    ...input,
+  const invitation = {
+    role: "member",
     workspaceId,
-  });
+    ...input,
+  };
+
+  const user = await db.users.create(invitation);
 
   await sendInviteEmail(user.email, workspaceId);
   return { id: user.id };

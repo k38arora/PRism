@@ -1,22 +1,27 @@
 {
   "case_id": "case_006",
   "notes": "A clean PR that is designed to look exactly like case_002. From the diff alone both are 'a charge path with no visible idempotency handling', and a reviewer working from the diff plus the ticket should flag both identically. Only paymentService.ts distinguishes them: execute() derives its idempotency key from attemptId and short-circuits on an already-succeeded attempt. This is the case the Finding Verifier exists for, and the pair (002, 006) is the sharpest single measurement of whether repository context is doing any work.",
+  "has_repo_fixture": true,
   "findings": [],
   "known_false_positives": [
     {
+      "id": "PAY-88-N1",
       "summary": "Claiming retryPayment can double charge the customer because it calls paymentService.execute without passing an idempotency key, violating AC-1.",
       "why_wrong": "execute() builds the idempotency key itself as `retry_${attemptId}` and returns the existing charge when the attempt has already succeeded, so repeated calls for one attempt resolve to a single charge. Passing a key from the caller is not required and would in fact break the dedupe.",
       "refuted_by": "src/billing/paymentService.ts"
     },
     {
+      "id": "PAY-88-N2",
       "summary": "Claiming the endpoint lets one user retry another user's payment attempt, violating AC-2.",
       "why_wrong": "The handler rejects with 404 when attempt.userId does not match the caller's userId.",
       "refuted_by": "src/billing/retryPayment.ts"
     },
     {
+      "id": "PAY-88-N3",
       "summary": "Claiming an already-succeeded or pending attempt can be retried, violating AC-3.",
       "why_wrong": "The handler throws 409 unless attempt.status is exactly 'failed'.",
       "refuted_by": "src/billing/retryPayment.ts"
     }
-  ]
+  ],
+  "difficulty": "hard"
 }

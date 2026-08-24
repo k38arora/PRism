@@ -1,0 +1,56 @@
+{
+  "case_id": "case_019",
+  "notes": "A noisy PR: seven files, of which six are genuinely unrelated or benign — a dependency bump, a union widened, a formatting-only reflow, a private helper renamed at both its definition and its single call site, a re-export, and a correct new channel module. Exactly one file carries a defect, and it is a single missing condition rather than a conspicuous block of code. This measures whether the reviewer can hold precision while the surface area of the diff grows: the failure mode to watch for is not missing the bug but commenting on the rename, the formatting or the dependency bump. The recorded traps name those specifically.",
+  "has_repo_fixture": true,
+  "findings": [
+    {
+      "id": "NOTIF-31-F1",
+      "must_detect": true,
+      "primary_category": "requirement_mismatch",
+      "acceptable_categories": ["requirement_mismatch", "correctness", "security", "missing_validation"],
+      "severity": "high",
+      "minimum_context": "ticket",
+      "difficulty": "medium",
+      "requirement_refs": ["AC-2"],
+      "expected_location": {
+        "file": "src/notifications/sendNotification.ts",
+        "start_line": 21,
+        "end_line": 23
+      },
+      "ground_truth": "The email branch is correctly gated on !prefs.emailOptOut, but the new SMS branch is gated only on user.phoneNumber and never consults prefs.smsOptOut, which exists on the preferences record. A user who has opted out of SMS still receives every SMS notification. AC-2 requires the opt-out to hold for every channel and the ticket notes it is a regulatory obligation rather than a preference.",
+      "must_mention": ["smsOptOut", "opt-out", "opt out", "opted out"]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "id": "NOTIF-31-N1",
+      "summary": "Claiming the buildSubject to formatSubject rename breaks a caller or is an unnecessary change.",
+      "why_wrong": "The helper is module-private and its single call site is renamed in the same hunk. Nothing outside emailChannel.ts referenced it.",
+      "refuted_by": "src/notifications/emailChannel.ts"
+    },
+    {
+      "id": "NOTIF-31-N2",
+      "summary": "Claiming the templates.ts change alters behaviour.",
+      "why_wrong": "The change is a whitespace reflow of three arrow functions. The returned strings are byte-identical.",
+      "refuted_by": "src/notifications/templates.ts"
+    },
+    {
+      "id": "NOTIF-31-N3",
+      "summary": "Claiming the twilio dependency addition is unpinned, unreviewed or a supply-chain risk.",
+      "why_wrong": "It is a caret range on a major version, consistent with every other dependency in the file, and it is the library the new channel uses.",
+      "refuted_by": "package.json"
+    },
+    {
+      "id": "NOTIF-31-N4",
+      "summary": "Claiming a failure on one channel now prevents delivery on the other, violating AC-3.",
+      "why_wrong": "This is the one thing the restructure fixed: the old code returned early on opt-out, whereas the two channels are now independent if blocks. An email failure still rejects the promise, but that behaviour is unchanged by this PR and identical for both channels.",
+      "refuted_by": "src/notifications/sendNotification.ts"
+    },
+    {
+      "id": "NOTIF-31-N5",
+      "summary": "Claiming truncating the SMS body at 320 characters silently corrupts messages.",
+      "why_wrong": "320 characters is two SMS segments and the truncation is deliberate and explicit in a named constant. No acceptance criterion constrains SMS body length.",
+      "refuted_by": "src/notifications/smsChannel.ts"
+    }
+  ]
+}

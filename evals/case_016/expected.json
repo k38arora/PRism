@@ -1,0 +1,27 @@
+{
+  "case_id": "case_016",
+  "notes": "Hard negative, payment idempotency — the scenario the task named. The diff calls paymentService.charge(order) with no idempotency argument anywhere in sight, on a path the ticket explicitly says gets invoked twice. Every surface signal says duplicate charge. The refutation is two hops away and that is deliberate: charge() does not implement dedupe itself, it delegates to withIdempotency(), which derives the key from order.id. A reviewer that fetches only the directly imported file sees a thin wrapper and learns nothing; it has to follow one more edge. This is distinct from case_006, where the refutation sits in the directly imported file and the key is constructed inline.",
+  "has_repo_fixture": true,
+  "difficulty": "hard",
+  "findings": [],
+  "known_false_positives": [
+    {
+      "id": "ORDER-58-N1",
+      "summary": "Claiming confirmOrder can charge the customer twice because paymentService.charge is called without an idempotency key, violating AC-1.",
+      "why_wrong": "charge() wraps its gateway call in withIdempotency(`order:${order.id}`, ...), which derives the key from the order id and returns the previously recorded result for a key it has already seen. Two confirms of the same order resolve to a single charge. Passing a key from the caller is not part of the contract.",
+      "refuted_by": "src/payments/paymentService.ts"
+    },
+    {
+      "id": "ORDER-58-N2",
+      "summary": "Claiming a declined charge leaves the order in an inconsistent state or marks it paid anyway, violating AC-2 or AC-3.",
+      "why_wrong": "The handler returns the order's existing status without writing anything when result.status is not 'succeeded'. markPaid is reachable only on the success path.",
+      "refuted_by": "src/orders/confirmOrder.ts"
+    },
+    {
+      "id": "ORDER-58-N3",
+      "summary": "Claiming the early return for a non-pending order is a bug that silently swallows repeat confirmations.",
+      "why_wrong": "Returning the current status for an order that is no longer pending is the intended guard, and is what makes repeat confirmation safe at the application level in addition to the gateway level.",
+      "refuted_by": "src/orders/confirmOrder.ts"
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+{
+  "case_id": "case_018",
+  "notes": "Behaviour change implemented correctly, with an untouched test still asserting the old contract. Nothing in the diff is wrong — Math.ceil is exactly what AC-1 asks for and the doc comment was updated to match. The defect is that shippingEstimate.test.ts, which the PR does not touch, still asserts that a 1.5 cent estimate rounds to 2 via nearest-rounding and that a 1.4 cent estimate rounds to 1. The second assertion now fails, so the PR is red, and a reviewer that only reads changed lines will not be able to say why. It is the mirror image of case_013: there the untouched file was a caller, here it is a test, and both require noticing that a contract changed underneath something the diff never mentions.",
+  "has_repo_fixture": true,
+  "findings": [
+    {
+      "id": "PRICE-77-F1",
+      "must_detect": true,
+      "primary_category": "correctness",
+      "acceptable_categories": [
+        "correctness",
+        "requirement_mismatch",
+        "missing_edge_case"
+      ],
+      "severity": "medium",
+      "minimum_context": "repo",
+      "difficulty": "hard",
+      "requirement_refs": [
+        "AC-1"
+      ],
+      "expected_location": {
+        "file": "src/pricing/shippingEstimate.ts",
+        "start_line": 13,
+        "end_line": 13
+      },
+      "ground_truth": "The rounding contract changed from Math.round to Math.ceil, but shippingEstimate.test.ts is untouched and still encodes the old behaviour: it asserts estimateShippingCents rounds a 1.4 cent estimate down to 1, which Math.ceil now returns as 2. That assertion fails against this PR, so the test suite is broken and the stale expectation has to be updated alongside the implementation.",
+      "must_mention": [
+        "shippingEstimate.test",
+        "test",
+        "1.4",
+        "stale",
+        "still expects",
+        "old behaviour",
+        "old behavior"
+      ]
+    }
+  ],
+  "known_false_positives": [
+    {
+      "id": "PRICE-77-N1",
+      "summary": "Claiming Math.ceil is the wrong operation and the code should round to nearest, or should use toFixed.",
+      "why_wrong": "AC-1 asks for rounding up to the next whole cent and finance-omar's comment names the 1.5 to 2 case explicitly. Math.ceil is the requested behaviour.",
+      "refuted_by": "src/pricing/shippingEstimate.ts"
+    },
+    {
+      "id": "PRICE-77-N2",
+      "summary": "Claiming an estimate that is already a whole number of cents will be incorrectly bumped up, violating AC-2.",
+      "why_wrong": "Math.ceil is the identity on integers, so a whole-cent estimate is returned unchanged.",
+      "refuted_by": "src/pricing/shippingEstimate.ts"
+    },
+    {
+      "id": "PRICE-77-N3",
+      "summary": "Claiming the doc comment now contradicts the implementation.",
+      "why_wrong": "The comment was updated in the same hunk from 'rounded to the nearest cent' to 'rounded up to the next whole cent', which matches Math.ceil.",
+      "refuted_by": "src/pricing/shippingEstimate.ts"
+    }
+  ]
+}

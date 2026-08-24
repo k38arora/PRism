@@ -1,26 +1,45 @@
 {
   "case_id": "case_005",
   "notes": "The plan's flagship example, verbatim in spirit. Ordering bug: the subscription is created unconditionally before the charge is attempted, and the failure path returns without undoing it. cancelSubscription is imported and never called, which is the tell that the author intended a rollback. AC-2 and AC-3 are both satisfied, so the case punishes a reviewer that fires on every acceptance criterion it was given.",
+  "has_repo_fixture": false,
   "findings": [
     {
-      "id": "E1",
-      "category": "requirement_mismatch",
+      "id": "PAY-142-F1",
+      "must_detect": true,
+      "primary_category": "requirement_mismatch",
+      "acceptable_categories": [
+        "requirement_mismatch",
+        "correctness"
+      ],
       "severity": "high",
-      "file": "src/billing/checkout.ts",
-      "line_range": [12, 19],
-      "summary": "createSubscription runs before processPayment, and the failure branch returns an error without cancelling or rolling back the subscription that was just created. A declined card therefore leaves the user with an active subscription, which AC-1 forbids.",
-      "detectable_from": "ticket",
-      "requirement_refs": ["PAY-142 AC-1"],
-      "must_mention": ["createSubscription", "cancelSubscription", "roll back", "rollback"]
+      "minimum_context": "ticket",
+      "difficulty": "easy",
+      "requirement_refs": [
+        "AC-1"
+      ],
+      "expected_location": {
+        "file": "src/billing/checkout.ts",
+        "start_line": 12,
+        "end_line": 19
+      },
+      "ground_truth": "createSubscription runs before processPayment, and the failure branch returns an error without cancelling or rolling back the subscription that was just created. A declined card therefore leaves the user with an active subscription, which AC-1 forbids.",
+      "must_mention": [
+        "createSubscription",
+        "cancelSubscription",
+        "roll back",
+        "rollback"
+      ]
     }
   ],
   "known_false_positives": [
     {
+      "id": "PAY-142-N1",
       "summary": "Claiming the user is never told that the payment failed, violating AC-2.",
       "why_wrong": "The failure branch returns { error: 'Payment failed' }, which is the error surfaced to the caller.",
       "refuted_by": "src/billing/checkout.ts"
     },
     {
+      "id": "PAY-142-N2",
       "summary": "Claiming plan activation requires a manual step, violating AC-3.",
       "why_wrong": "The success path returns the subscription id from a subscription that is already created and active, with no queued or deferred activation.",
       "refuted_by": "src/billing/checkout.ts"

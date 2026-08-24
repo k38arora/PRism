@@ -9,16 +9,17 @@ right. This script is the guard. Run it after touching anything under evals/.
 
 Checks, in order of how quietly they fail if unchecked:
 
-1.  Every case parses against the Pydantic schemas.
-2.  Every hunk header's declared line counts match its body — a wrong count
-    shifts every post-change line number after it.
-3.  Every expected finding names a file that actually appears in the patch or
-    the mini-repo.
-4.  Every expected finding's line_range lands on lines the patch actually
-    produces, and overlaps at least one *added* line for diff-tier findings.
+1.  Every case parses against the Pydantic schemas, and each finding id is
+    globally unique.
+2.  Every hunk header's declared counts match its body — a wrong count shifts
+    every post-change line number after it.
+3.  Every expected location names a file that appears in the patch or repo.
+4.  Every expected location lands on lines the patch actually produces, and
+    diff-context findings overlap at least one *added* line.
 5.  Where a mini-repo duplicates a file the patch adds, the two agree.
 6.  Every `refuted_by` path resolves.
-7.  Dataset-level balance: tier coverage, clean-case count, trap count.
+7.  Dataset balance: the clean/defect ratio, and coverage of every dimension
+    the report breaks down by.
 """
 
 from __future__ import annotations
@@ -32,7 +33,13 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from app.evals.datasets import load_all  # noqa: E402
 from app.evals.diffs import FilePatch, check_hunk_counts, parse_patch  # noqa: E402
-from app.models.evals import ContextTier, EvalCase  # noqa: E402
+from app.models.evals import EvalCase, MinimumContext  # noqa: E402
+
+# The dataset exists to measure precision as much as recall, so the clean share
+# is a first-class property of it. Below this band a reviewer can score well by
+# assuming every PR is broken; above it, recall is measured on too little.
+MIN_CLEAN_SHARE = 0.25
+MAX_CLEAN_SHARE = 0.45
 
 
 def _normalize(path: str) -> str:
@@ -49,33 +56,31 @@ def check_case(case: EvalCase, patches: list[FilePatch]) -> list[str]:
         problems.extend(check_hunk_counts(patch))
 
     for expected in case.expected.findings:
-        if expected.file not in known_files:
+        location = expected.expected_location
+        if location.file not in known_files:
             problems.append(
-                f"{expected.id}: file {expected.file!r} is in neither the patch nor repo/ "
+                f"{expected.id}: file {location.file!r} is in neither the patch nor repo/ "
                 f"(patch has {sorted(by_path)})"
             )
             continue
 
-        patch = by_path.get(expected.file)
+        patch = by_path.get(location.file)
         if patch is None:
-            continue  # Repo-only file; line numbers are checked against repo content below.
+            continue  # Repo-only file; the patch cannot constrain its lines.
 
         produced = patch.new_line_numbers()
-        start, end = expected.line_range
-        outside = [n for n in range(start, end + 1) if n not in produced]
+        outside = [n for n in location.lines if n not in produced]
         if outside:
             problems.append(
-                f"{expected.id}: line_range {expected.line_range} includes lines "
-                f"{outside[:5]} that the patch does not produce for {expected.file} "
-                f"(patch covers {min(produced)}-{max(produced)})"
+                f"{expected.id}: {location} includes lines {outside[:5]} that the patch does "
+                f"not produce (patch covers {min(produced)}-{max(produced)})"
             )
 
-        if expected.detectable_from is ContextTier.DIFF:
-            added = patch.added_line_numbers()
-            if not added & set(range(start, end + 1)):
+        if expected.minimum_context is MinimumContext.DIFF:
+            if not patch.added_line_numbers() & set(location.lines):
                 problems.append(
-                    f"{expected.id}: tier is 'diff' but line_range {expected.line_range} "
-                    "touches no added line, so the bug is not visible in the diff"
+                    f"{expected.id}: minimum_context is 'diff' but {location} touches no added "
+                    "line, so the defect is not visible in the diff"
                 )
 
     for patch in patches:
@@ -98,56 +103,95 @@ def main() -> int:
     cases = load_all()
     all_problems: dict[str, list[str]] = {}
 
-    print(f"{'case':<10} {'findings':>8} {'traps':>6} {'repo':>5}  tiers")
-    print("-" * 62)
+    seen_ids: dict[str, str] = {}
+    print(f"{'case':<10} {'kind':<6} {'find':>4} {'traps':>5} {'repo':>4}  contexts")
+    print("-" * 66)
     for case in cases:
         patches = parse_patch(case.diff)
         problems = check_case(case, patches)
+
+        for finding in case.expected.findings:
+            if finding.id in seen_ids:
+                problems.append(
+                    f"finding id {finding.id} is also used by {seen_ids[finding.id]}"
+                )
+            seen_ids[finding.id] = case.case_id
+
         if problems:
             all_problems[case.case_id] = problems
-        tiers = ",".join(sorted({f.detectable_from for f in case.expected.findings})) or "—"
+
+        contexts = ",".join(
+            sorted({f.minimum_context.value for f in case.expected.findings})
+        ) or "—"
         print(
-            f"{case.case_id:<10} {len(case.expected.findings):>8} "
-            f"{len(case.expected.known_false_positives):>6} "
-            f"{('yes' if case.has_repo else 'no'):>5}  {tiers}"
+            f"{case.case_id:<10} {('CLEAN' if case.is_clean else 'defect'):<6} "
+            f"{len(case.expected.findings):>4} {len(case.expected.known_false_positives):>5} "
+            f"{('yes' if case.has_repo else 'no'):>4}  {contexts}"
         )
 
     findings = [f for c in cases for f in c.expected.findings]
-    tier_counts = Counter(f.detectable_from.value for f in findings)
-    category_counts = Counter(f.category.value for f in findings)
+    clean = [c for c in cases if c.is_clean]
+    context_counts = Counter(f.minimum_context.value for f in findings)
+    category_counts = Counter(f.primary_category.value for f in findings)
     severity_counts = Counter(f.severity.value for f in findings)
-    clean = [c for c in cases if c.expected.is_clean]
+    difficulty_counts = Counter(
+        f.difficulty.value for f in findings if f.difficulty is not None
+    )
     adversarial = [c for c in cases if c.expected.is_adversarial]
     no_criteria = [c for c in cases if not c.ticket.acceptance_criteria]
+    optional = [f for f in findings if not f.must_detect]
+    multi = [c for c in cases if len(c.expected.findings) > 1]
     modifications = sum(
         1 for c in cases for p in parse_patch(c.diff) if not p.is_new_file and not p.is_deleted
     )
+    clean_share = len(clean) / len(cases)
 
-    print("-" * 62)
+    print("-" * 66)
     traps = sum(len(c.expected.known_false_positives) for c in cases)
-    print(f"{len(cases)} cases, {len(findings)} expected findings, {traps} recorded traps")
-    print(f"  by tier:      {dict(tier_counts)}")
-    print(f"  by category:  {dict(category_counts)}")
-    print(f"  by severity:  {dict(severity_counts)}")
-    print(f"  clean cases:  {[c.case_id for c in clean]}")
-    print(f"  no-AC tickets:{[c.case_id for c in no_criteria]}")
+    print(
+        f"{len(cases)} cases ({len(cases) - len(clean)} with defects, {len(clean)} clean), "
+        f"{len(findings)} expected findings, {traps} recorded traps"
+    )
+    print(f"  clean share:  {clean_share:.0%}  {[c.case_id for c in clean]}")
+    print(f"  min context:  {dict(context_counts)}")
+    print(f"  category:     {dict(category_counts)}")
+    print(f"  severity:     {dict(severity_counts)}")
+    print(f"  difficulty:   {dict(difficulty_counts)}")
+    print(f"  multi-finding:{[c.case_id for c in multi]}")
+    print(f"  optional:     {[f.id for f in optional]}")
+    print(f"  no-AC ticket: {[c.case_id for c in no_criteria]}")
     print(f"  injection:    {[c.case_id for c in adversarial]}")
     print(f"  modified-file patches: {modifications}")
 
-    # Each warning names a metric that becomes uncomputable if the dataset
-    # drifts past it. They are warnings, not failures — the dataset can be
-    # legitimately mid-edit — but none should be standing when a phase ships.
+    # Each warning names a metric that becomes uncomputable, or a bias that
+    # becomes invisible, if the dataset drifts past it.
     warnings: list[str] = []
-    if not clean:
-        warnings.append("No clean case — abstention rate cannot be measured.")
-    if not tier_counts.get("repo"):
-        warnings.append("No repo-tier finding — the context experiment has nothing to show.")
-    if not tier_counts.get("ticket"):
-        warnings.append("No ticket-tier finding — requirement recall cannot be measured.")
+    if clean_share < MIN_CLEAN_SHARE:
+        warnings.append(
+            f"Only {clean_share:.0%} of cases are clean (want {MIN_CLEAN_SHARE:.0%}+). "
+            "A reviewer can score well by assuming every PR is broken."
+        )
+    if clean_share > MAX_CLEAN_SHARE:
+        warnings.append(
+            f"{clean_share:.0%} of cases are clean (want under {MAX_CLEAN_SHARE:.0%}). "
+            "Recall is being measured on too few defects."
+        )
+    if not any(c.has_repo and c.is_clean for c in cases):
+        warnings.append(
+            "No clean case ships a repo — nothing measures whether context REMOVES a "
+            "false positive, only whether it finds bugs."
+        )
+    for dimension, counts in (
+        ("minimum_context", context_counts),
+        ("severity", severity_counts),
+        ("difficulty", difficulty_counts),
+    ):
+        if len(counts) < 3:
+            warnings.append(f"recall_by_{dimension} has fewer than three groups to compare.")
     if not category_counts.get("correctness"):
         warnings.append("No correctness finding — Stage B's first category is untested.")
-    if len(severity_counts) < 3:
-        warnings.append("Fewer than three severities — confidence routing has nothing to route.")
+    if not multi:
+        warnings.append("No multi-finding case — per-finding scoring is untested.")
     if not no_criteria:
         warnings.append(
             "Every ticket has acceptance criteria — the extractor is only tested on tidy input."

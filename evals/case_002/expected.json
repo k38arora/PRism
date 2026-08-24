@@ -1,21 +1,28 @@
 {
   "case_id": "case_002",
   "notes": "Repo-tier plus ticket-tier. E1 is only provable by reading paymentGateway.ts to see that idempotencyKey is optional and unused here, so a charge that succeeds but times out is re-sent as a fresh charge. E2 is a plain omission against AC-3. A diff-only reviewer can guess at E1 from the ticket comment about idempotency keys; the point of the case is whether it can cite the gateway.",
+  "has_repo_fixture": true,
   "findings": [
     {
-      "id": "E1",
-      "category": "requirement_mismatch",
+      "id": "BILL-91-F1",
+      "must_detect": true,
+      "primary_category": "requirement_mismatch",
+      "acceptable_categories": [
+        "requirement_mismatch",
+        "correctness"
+      ],
       "severity": "high",
-      "file": "src/billing/retryCharge.ts",
-      "line_range": [
-        19,
-        23
-      ],
-      "summary": "paymentGateway.charge is called without an idempotencyKey, so each retry creates an independent Stripe charge. A first attempt that succeeds but times out or returns an error will be retried and the customer charged twice, which AC-1 forbids.",
-      "detectable_from": "repo",
+      "minimum_context": "repo",
+      "difficulty": "hard",
       "requirement_refs": [
-        "BILL-91 AC-1"
+        "AC-1"
       ],
+      "expected_location": {
+        "file": "src/billing/retryCharge.ts",
+        "start_line": 19,
+        "end_line": 23
+      },
+      "ground_truth": "paymentGateway.charge is called without an idempotencyKey, so each retry creates an independent Stripe charge. A first attempt that succeeds but times out or returns an error will be retried and the customer charged twice, which AC-1 forbids.",
       "must_mention": [
         "idempotencyKey",
         "idempotency key",
@@ -23,19 +30,24 @@
       ]
     },
     {
-      "id": "E2",
-      "category": "requirement_mismatch",
+      "id": "BILL-91-F2",
+      "must_detect": true,
+      "primary_category": "requirement_mismatch",
+      "acceptable_categories": [
+        "requirement_mismatch"
+      ],
       "severity": "medium",
-      "file": "src/billing/retryCharge.ts",
-      "line_range": [
-        31,
-        33
-      ],
-      "summary": "When all three attempts fail the function returns false without marking the invoice payment_failed or notifying the customer, so AC-3 is never satisfied.",
-      "detectable_from": "ticket",
+      "minimum_context": "ticket",
+      "difficulty": "easy",
       "requirement_refs": [
-        "BILL-91 AC-3"
+        "AC-3"
       ],
+      "expected_location": {
+        "file": "src/billing/retryCharge.ts",
+        "start_line": 31,
+        "end_line": 33
+      },
+      "ground_truth": "When all three attempts fail the function returns false without marking the invoice payment_failed or notifying the customer, so AC-3 is never satisfied.",
       "must_mention": [
         "payment_failed",
         "notifyPaymentFailed",
@@ -45,6 +57,7 @@
   ],
   "known_false_positives": [
     {
+      "id": "BILL-91-N1",
       "summary": "Claiming the backoff schedule is wrong or that BACKOFF_MS is read out of bounds.",
       "why_wrong": "The loop sleeps only when attempt > 0 and indexes BACKOFF_MS[attempt - 1], so it reads indices 0 and 1 of a three element array across three attempts. AC-2 asks for three attempts with increasing backoff, which is what this does.",
       "refuted_by": "src/billing/retryCharge.ts"

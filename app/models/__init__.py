@@ -1,11 +1,13 @@
 """Public schema surface for PRism."""
 
 from app.models.evals import (
-    ContextTier,
+    Difficulty,
     EvalCase,
     ExpectedFinding,
+    ExpectedLocation,
     ExpectedResult,
     KnownFalsePositive,
+    MinimumContext,
 )
 from app.models.finding import (
     Category,
@@ -36,14 +38,16 @@ __all__ = [
     "CodeLocation",
     "ContextFile",
     "ContextStrategy",
-    "ContextTier",
+    "Difficulty",
     "EvalCase",
     "EvidenceRef",
     "ExpectedFinding",
+    "ExpectedLocation",
     "ExpectedResult",
     "ExtractedRequirements",
     "Finding",
     "KnownFalsePositive",
+    "MinimumContext",
     "Requirement",
     "RequirementType",
     "ReviewConfig",

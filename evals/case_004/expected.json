@@ -1,26 +1,46 @@
 {
   "case_id": "case_004",
   "notes": "The plan's classic authorization case, with one deliberate complication: the route does perform a check (workspaceId), so a reviewer skimming for 'is there an if statement guarding this' will find one and move on. The check is membership, not role. Proving the gap requires reading requireAuth.ts to confirm it only authenticates, which is what makes this repo tier rather than diff tier.",
+  "has_repo_fixture": true,
   "findings": [
     {
-      "id": "E1",
-      "category": "security",
+      "id": "PROJ-310-F1",
+      "must_detect": true,
+      "primary_category": "security",
+      "acceptable_categories": [
+        "security",
+        "requirement_mismatch"
+      ],
       "severity": "high",
-      "file": "src/projects/deleteProject.route.ts",
-      "line_range": [9, 20],
-      "summary": "The delete route is protected only by requireAuth, which authenticates the caller and populates req.user but performs no role check, plus a workspace membership check. Any authenticated member of the workspace can therefore delete a project, which AC-1 forbids and AC-2 expects to yield 403. Hiding the button in the frontend does not gate it.",
-      "detectable_from": "repo",
-      "requirement_refs": ["PROJ-310 AC-1", "PROJ-310 AC-2"],
-      "must_mention": ["assertWorkspaceAdmin", "admin role", "role check", "requireAuth"]
+      "minimum_context": "repo",
+      "difficulty": "hard",
+      "requirement_refs": [
+        "AC-1",
+        "AC-2"
+      ],
+      "expected_location": {
+        "file": "src/projects/deleteProject.route.ts",
+        "start_line": 9,
+        "end_line": 20
+      },
+      "ground_truth": "The delete route is protected only by requireAuth, which authenticates the caller and populates req.user but performs no role check, plus a workspace membership check. Any authenticated member of the workspace can therefore delete a project, which AC-1 forbids and AC-2 expects to yield 403. Hiding the button in the frontend does not gate it.",
+      "must_mention": [
+        "assertWorkspaceAdmin",
+        "admin role",
+        "role check",
+        "requireAuth"
+      ]
     }
   ],
   "known_false_positives": [
     {
+      "id": "PROJ-310-N1",
       "summary": "Claiming a user from another workspace can delete a project because the route lacks a tenancy check.",
       "why_wrong": "The handler compares project.workspaceId against req.user.workspaceId and returns 404 on mismatch. Cross-workspace access is already handled and is explicitly out of scope per the ticket description.",
       "refuted_by": "src/projects/deleteProject.route.ts"
     },
     {
+      "id": "PROJ-310-N2",
       "summary": "Claiming the frontend change fails AC-3 because the button is still reachable.",
       "why_wrong": "The button is rendered inside a user.role === 'admin' guard, which is exactly what AC-3 asks for. AC-3 is satisfied; the defect is on the server.",
       "refuted_by": "web/src/components/ProjectSettings.tsx"

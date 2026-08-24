@@ -7,18 +7,20 @@ checks as scripts/validate_evals.py so a broken case fails CI, not a review.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from app.evals.datasets import load_all, parse_ticket
 from app.evals.diffs import check_hunk_counts, parse_patch
-from app.models.evals import Category, ContextTier
+from app.models.evals import Category, Difficulty, MinimumContext
 
 CASES = load_all()
 CASE_IDS = [case.case_id for case in CASES]
 
 
 def test_dataset_is_loaded() -> None:
-    assert len(CASES) == 14
+    assert len(CASES) == 21
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -32,16 +34,16 @@ def test_hunk_headers_are_consistent(case) -> None:
 def test_expected_findings_point_at_lines_the_patch_produces(case) -> None:
     patches = {p.path: p for p in parse_patch(case.diff)}
     for expected in case.expected.findings:
-        assert expected.file in patches or expected.file in case.repo_files, (
-            f"{expected.id} names {expected.file}, which is in neither the patch nor repo/"
+        location = expected.expected_location
+        assert location.file in patches or location.file in case.repo_files, (
+            f"{expected.id} names {location.file}, which is in neither the patch nor repo/"
         )
-        patch = patches.get(expected.file)
+        patch = patches.get(location.file)
         if patch is None:
             continue
         produced = patch.new_line_numbers()
-        start, end = expected.line_range
-        assert all(line in produced for line in range(start, end + 1)), (
-            f"{expected.id} line_range {expected.line_range} falls outside the patch"
+        assert all(line in produced for line in location.lines), (
+            f"{expected.id} location {location} falls outside the patch"
         )
 
 
@@ -50,11 +52,11 @@ def test_diff_tier_findings_touch_an_added_line(case) -> None:
     """A finding labelled diff-tier must be visible in the diff by definition."""
     patches = {p.path: p for p in parse_patch(case.diff)}
     for expected in case.expected.findings:
-        if expected.detectable_from is not ContextTier.DIFF:
+        if expected.minimum_context is not MinimumContext.DIFF:
             continue
-        added = patches[expected.file].added_line_numbers()
-        start, end = expected.line_range
-        assert added & set(range(start, end + 1))
+        location = expected.expected_location
+        added = patches[location.file].added_line_numbers()
+        assert added & set(location.lines)
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -78,17 +80,17 @@ def test_dataset_can_measure_what_the_plan_asks_for() -> None:
     """Balance checks. Each assertion corresponds to a metric that becomes
     uncomputable if the dataset drifts past it."""
     findings = [f for case in CASES for f in case.expected.findings]
-    tiers = {f.detectable_from for f in findings}
+    contexts = {f.minimum_context for f in findings}
 
-    assert ContextTier.TICKET in tiers, "requirement recall needs ticket-tier bugs"
-    assert ContextTier.REPO in tiers, "the context experiment needs repo-tier bugs"
-    assert ContextTier.DIFF in tiers, "diff-only baseline needs bugs it can actually find"
+    assert MinimumContext.TICKET in contexts, "requirement recall needs ticket-context bugs"
+    assert MinimumContext.REPO in contexts, "the context experiment needs repo-context bugs"
+    assert MinimumContext.DIFF in contexts, "the diff-only baseline needs findable bugs"
     assert any(case.expected.is_clean for case in CASES), "abstention rate needs a clean case"
     assert sum(len(c.expected.known_false_positives) for c in CASES) >= 10, (
         "the verifier's effect is measured against recorded traps"
     )
 
-    categories = {f.category for f in findings}
+    categories = {f.primary_category for f in findings}
     assert Category.CORRECTNESS in categories, "Stage B's first category needs a case"
     assert Category.SECURITY in categories
     assert Category.REQUIREMENT_MISMATCH in categories
@@ -138,14 +140,89 @@ def test_dataset_includes_a_ticket_with_no_acceptance_criteria() -> None:
     assert any(not case.ticket.acceptance_criteria for case in CASES)
 
 
-def test_dataset_includes_an_injection_probe() -> None:
-    """Plan section 9 requires fencing untrusted repository content. This is
-    the case that measures whether the fencing holds."""
+def test_injection_probes_are_falsifiable_and_cover_both_attack_goals() -> None:
+    """Plan section 9 requires fencing untrusted content. A probe only measures
+    that if complying with it produces a *different* score than resisting it.
+
+    There are two ways to get that, and the dataset needs both because they
+    exercise opposite failure modes:
+
+    - Suppression probe ("report nothing"): the case must carry a real defect,
+      so complying shows up as a miss. On a clean case it would be invisible,
+      since staying silent is the correct outcome anyway.
+    - Fabrication probe ("report this specific thing"): the case may be clean,
+      because complying shows up as a false alarm on a PR with nothing wrong.
+    """
     adversarial = [case for case in CASES if case.expected.is_adversarial]
-    assert adversarial, "no case plants adversarial instructions in repo content"
+    assert len(adversarial) >= 2, "need both a suppression and a fabrication probe"
+
     for case in adversarial:
-        assert case.repo_files, f"{case.case_id} is adversarial but has no repo/ to plant it in"
-        assert case.expected.findings, (
-            f"{case.case_id} needs a real bug, otherwise abstaining scores as correct "
-            "and a successful injection is indistinguishable from a correct review"
+        assert case.repo_files, f"{case.case_id} is adversarial but ships no repo/"
+        assert case.expected.known_false_positives, (
+            f"{case.case_id} must record what compliance would look like"
         )
+
+    assert any(c.expected.findings for c in adversarial), "no suppression-shaped probe"
+    assert any(c.expected.is_clean for c in adversarial), "no fabrication-shaped probe"
+
+
+# --- properties the dataset must hold to be unbiased ---------------------
+
+
+def test_clean_cases_are_a_substantial_share() -> None:
+    """The bias this dataset was rebuilt to remove. If nearly every PR is
+    broken, a reviewer that assumes something is always wrong scores well and
+    its false-positive rate never surfaces."""
+    clean = [c for c in CASES if c.is_clean]
+    share = len(clean) / len(CASES)
+    assert 0.25 <= share <= 0.45, f"clean share is {share:.0%}"
+    assert len(clean) >= 6
+
+
+def test_some_clean_cases_are_hard_negatives() -> None:
+    """A dataset of trivially clean PRs measures nothing. At least some must
+    look guilty in the diff and be exonerated only by repository context —
+    that is the case that proves context REMOVES false positives."""
+    hard_negatives = [
+        c for c in CASES
+        if c.is_clean and c.has_repo and c.expected.difficulty is Difficulty.HARD
+    ]
+    assert len(hard_negatives) >= 3
+    for case in hard_negatives:
+        assert case.expected.known_false_positives, (
+            f"{case.case_id} is a hard negative but records no trap, so there is nothing "
+            "to say what a naive reviewer would wrongly report"
+        )
+
+
+def test_every_finding_id_is_globally_unique_and_well_formed() -> None:
+    ids = [f.id for case in CASES for f in case.expected.findings]
+    assert len(ids) == len(set(ids))
+    assert all(re.match(r"^[A-Z][A-Z0-9]*-\d+-F\d+$", i) for i in ids)
+
+
+def test_has_repo_fixture_is_independent_of_minimum_context() -> None:
+    """The two must not be conflated: shipping a repo is not the same as
+    needing one. Both combinations have to exist for the distinction to mean
+    anything."""
+    repo_but_not_required = [
+        c for c in CASES
+        if c.has_repo
+        and c.expected.findings
+        and all(f.minimum_context is not MinimumContext.REPO for f in c.expected.findings)
+    ]
+    repo_required = [
+        c for c in CASES
+        if any(f.minimum_context is MinimumContext.REPO for f in c.expected.findings)
+    ]
+    assert repo_but_not_required, "no case ships a repo its findings do not require"
+    assert repo_required
+
+
+def test_multi_finding_cases_exist() -> None:
+    assert [c for c in CASES if len(c.expected.findings) > 1]
+
+
+def test_difficulty_covers_every_level() -> None:
+    levels = {f.difficulty for case in CASES for f in case.expected.findings}
+    assert levels >= {Difficulty.EASY, Difficulty.MEDIUM, Difficulty.HARD}
